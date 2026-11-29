@@ -2,7 +2,7 @@
 .text
 
 sha256algorithm:
-    la t0, K
+    la t0, k_const
     la t2, H
    # load initial hash values
     lw s8, 0(t2)
