@@ -1,0 +1,31 @@
+.data
+hex_chars: .asciz "0123456789ABCDEF"
+
+.text
+.globl print_hex
+
+print_hex:
+    mv t0, a0
+    la t1, hex_chars
+    li t2, 8
+
+hex_word_loop:
+    lw t3, 0(t0)
+    li t4, 28
+
+hex_digit_loop:
+    srl t5, t3, t4
+    andi t5, t5, 15
+    add t6, t1, t5
+    lbu a0, 0(t6)
+    li a7, 11
+    ecall
+
+    addi t4, t4, -4
+    bgez t4, hex_digit_loop
+
+    addi t0, t0, 4
+    addi t2, t2, -1
+    bnez t2, hex_word_loop
+
+    ret
