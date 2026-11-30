@@ -4,6 +4,8 @@ prompt: .asciz "Enter File Path: "
 file_path: .space 256
 filename: .asciz "C:/Users/wjnt/Desktop/New Text Document.txt"
 file_error_text: .asciz "File does not exist!"
+read_error_text: .asciz "File failed to read!"
+hash_text: .asciz "SHA256 file hash: "
 
 # K constant table, DO NOT TOUCH, necessary set numbers required for hash computation
 k_const:
@@ -26,6 +28,7 @@ j main_loop
 # loop will break with lasst message subroutines with a branch instruction
 
 initialization: # start of initialization of program, ran once
+addi sp, sp, -52 # 32 bytes for h0 - h7, 4 bytes for fd, 8 bytes for file length, 4 for bytes read, 4 free
 li s8, 0x6a09e667 # initial a val (sqrt2)
 li s9, 0xbb67ae85 # initial b val (sqrt3)
 li s10, 0x3c6ef372 # initial c val (sqrt5)
@@ -34,6 +37,18 @@ li t3, 0x510e527f # initial e val (sqrt11)
 li t4, 0x9b05688c # initial f val (sqrt13)
 li t5, 0x1f83d9ab # initial g val (sqrt17)
 li t6, 0x5be0cd19 # initial h val (sqrt19)
+
+sw s8, 0(sp) # store h0
+sw s9, 4(sp) # store h1
+sw s10, 8(sp) # store h2
+sw s11, 12(sp) # store h3
+sw t3, 16(sp) # store h4
+sw t4, 20(sp) # store h5
+sw t5, 24(sp) # store h6
+sw t6, 28(sp) # store h7
+
+sw zero, 36(sp) # initialize file length registers to be 0
+sw zero, 40(sp)
 
 input:
 # Print prompt
@@ -76,8 +91,7 @@ bltz a0, exit_error1.1 #a0 is possitive if successful and negative if failed
 
 store_file_descriptor:
 # a0 - file descriptor: used for reading from the file (from file_open)
-addi sp, sp, -4
-sw a0, 0(sp)
+sw a0, 32(sp)
 ret
 
 # end of initialization
@@ -85,24 +99,45 @@ ret
 # start of message schedule forming loop
 
 file_read: # outputs 64 bytes of file data to t1 and bytes read to a0
-lw a0, 0(sp) # load file descriptor from stack
+lw a0, 32(sp) # load file descriptor from stack
 la a1, file_data # spaces defined globally (address to store file data at)
 li a2, 64 # bytes to read
 li a7, 63 # read 64 bytes of file at file descriptor
 ecall
+bltz a0, exit_error1.2 #a0 is possitive if successful and negative if failed
 mv t1, a1
+sw a0, 44(sp) # save bytes read for output functions later
 
-# insert conditional stastements here for a0 < 64 and a0 < 56
+file_length_track:
+lw a1, 36(sp) # load file_len reg 1
+lw a2, 40(sp) # load file_len reg 2
 
-# debug print bytes read
-#li a7, 1 # print int
-#ecall
+li a3, 8
+mul a3, a3, a0 # max value of 512 (a0 max is 64)
+add a1, a1, a3 # increment reg 1 by file len (bytes) * 8 (bits/bytes) to get file length in bits
+
+bnez a1, no_overflow # increments reg 2 by 1 if reg 1 == 0, which always happens at overflow since always adding 512
+beqz a0, no_overflow # 0 byte read leads to bad retrigger without this line
+addi  a2, a2, 1
+
+no_overflow:
+sw a1, 36(sp) # store file_len reg 1
+sw a2, 40(sp) # store file_len reg 2
 
 store_ret_addr:
 addi sp, sp, -4
 sw ra, 0(sp)
 
-message_schedule_form:
+# jump to end of program functions if  a0 (bytes read) < 64
+li t2 64
+blt a0, t2, message_schedule_64 # goes to case where file ends and between 63 and 56 bytes read (replace first x00 with x80 and create 2 message schedules,
+		# the current one and one with all 0s and 2 word file length)
+
+# debug print bytes read
+#li a7, 1 # print int
+#ecall
+
+message_schedule_form: # runs if bytes read = 64
 jal big_endian_word_load # W[0]
 mv a0, s7
 jal big_endian_word_load # W[1]
@@ -136,6 +171,120 @@ mv s6, s7
 jal big_endian_word_load # W[15]
 
 la t0, k_const # reset k_const pointer for use in alg, will be incremented by 4 bytes for each const
+j get_main_ret # loops (file not ended yet)
+
+message_schedule_56: # runs if bytes read < 56
+jal big_endian_word_load_56 # W[0]
+mv a0, s7
+bltz t0, end_sch_56 # test flag for end of file
+jal big_endian_word_load_56 # W[1]
+mv a1, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[2]
+mv a2, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[3] 
+mv a3, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[4] 
+mv a4, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[5]
+mv a5, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[6] 
+mv a6, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[7] 
+mv a7, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[8] 
+mv s0, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[9] 
+mv s1, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[10] 
+mv s2, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[11] 
+mv s3, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[12] 
+mv s4, s7
+bltz t0, end_sch_56
+jal big_endian_word_load_56 # W[13]
+mv s5, s7
+bltz t0, end_sch_56 # will always succeed if the pc reaches this point
+
+end_sch_56:
+bgez t0, end_sch_64 # 1 more message schedule after if between 56 and 63 bytes read
+
+lw s6, 40(sp) # file length reg 2 (ready to go alr)
+lw s7, 36(sp) # file length reg 1 (ready to go alr)
+la t0, k_const # reset k_const pointer for use in alg, will be incremented by 4 bytes for each const
+# call sha alg, ra stores return addr
+j output # file ended, so output hex next
+
+message_schedule_64: # runs if bytes read < 64
+addi sp, sp, 4 # unallocate 4 bytes on stack, wont use return
+mv t0, a0 # store bytes read in t0 since a0 now used for msg schedule
+
+# set all message schedule registers to 0 for end of file data
+li a0, 0
+li a1, 0
+li a2, 0
+li a3, 0
+li a4, 0
+li a5, 0
+li a6, 0
+li a7, 0
+li s0, 0
+li s1, 0
+li s2, 0
+li s3, 0
+li s4, 0
+li s5, 0
+li s6, 0
+li s7, 0
+
+li t2 56
+j message_schedule_56 # goes to the case where file ends and <56 bytes read (replace first x00 with x80 and create 1 message schedule, 
+		# leave all extra registers at 0 and add 2 word file length)
+
+end_sch_64:
+jal big_endian_word_load_56 # W[14]
+mv s6, s7
+li s7, 0
+bltz t0, end_64
+jal big_endian_word_load_56 # W[15]
+bltz t0, end_64
+
+end_64:
+la t0, k_const # reset k_const pointer for use in alg, will be incremented by 4 bytes for each const
+# call sha alg
+
+# call alg 1 more time with 0s and file 
+li a0, 0
+li a1, 0
+li a2, 0
+li a3, 0
+li a4, 0
+li a5, 0
+li a6, 0
+li a7, 0
+li s0, 0
+li s1, 0
+li s2, 0
+li s3, 0
+li s4, 0
+li s5, 0
+lw s6, 40(sp) # file length reg 2 (ready to go alr)
+lw s7, 36(sp) # file length reg 1 (ready to go alr)
+la t0, k_const # reset k_const pointer for use in alg, will be incremented by 4 bytes for each const
+# call alg, ra stores return addr
+
+j output # file ended, so output hex next
 
 get_main_ret:
 lw ra, 0(sp) # pull ret addr from stack
@@ -146,7 +295,7 @@ ret
 # end message schedule loop
 
 big_endian_word_load: # requires data address at t1, stores word to s7 (W[15]) (overwrites data at s7)
-slli s7, s7, 8 # shift data left 8
+li s7, 0
 lbu t2, 0(t1)
 or s7, s7, t2
 addi t1, t1, 1 # advances to next byte
@@ -168,9 +317,112 @@ or s7, s7, t2
 addi t1, t1, 1 
 ret
 
+big_endian_word_load_56: # requires data address at t1, stores word to s7 (W[15]) (overwrites data at s7) (tests for null chars and shifts registers accordingly)
+li s7, 0
+lbu t2, 0(t1)
+beqz t0, end_56
+or s7, s7, t2
+addi t1, t1, 1 # advances to next byte
+addi t0, t0, -1 # decrement byte counter to detect end of file
+
+# ran 4 times for 32 bits of data
+slli s7, s7, 8 
+lbu t2, 0(t1)
+beqz t0, end_56
+or s7, s7, t2
+addi t1, t1, 1 
+addi t0, t0, -1
+
+slli s7, s7, 8 
+lbu t2, 0(t1)
+beqz t0, end_56
+or s7, s7, t2
+addi t1, t1, 1 
+addi t0, t0, -1
+
+slli s7, s7, 8 
+lbu t2, 0(t1)
+beqz t0, end_56
+or s7, s7, t2
+addi t1, t1, 1 
+addi t0, t0, -1
+ret
+
+end_56:
+addi t0, t0, -1 # set negative flag
+lw t1, 44(sp) # load previous file length
+# addi t1, t1, -1 # 3 - file length
+li t2, 0x00000080 # padding 1
+or s7, s7, t2 # add padded 1
+
+li t2, 0x00000003 # get last 2 bits of a0 (stored in t0)
+and t2, t2, t1 # last 2 bits of bytes read
+li t1, 3
+sub t2, t1, t2
+li t1, 8
+mul t2, t2, t1 # shift offset
+sll s7, s7, t2
+ret
+
+output: # hex function, splash text, etc
+la a0, hash_text
+li a7, 4 # print string
+ecall # prints hash splash text
+
+jal print_hex_hash # print s8 (a)
+mv s8, s9 # move b into s8
+jal print_hex_hash # print b
+mv s8, s10 # move c into s8
+jal print_hex_hash # print c
+mv s8, s11 # move d into s8
+jal print_hex_hash # print d
+mv s8, t3 # move e into s8
+jal print_hex_hash # print e
+mv s8, t4 # move f into s8
+jal print_hex_hash # print f
+mv s8, t5 # move g into s8
+jal print_hex_hash # print g
+mv s8, t6 # move h into s8
+jal print_hex_hash # print h
+j exit_noerror # hopes and prayers that the hash is correct atp
+
+print_hex_hash: # prints the contents of s8 in hex
+# only ran first loop
+li t1, 10  # used to compare digits from numbers
+li t2, 0xF0000000 # byte, shifted to go next
+li s7, 32 # shift offset (decrements by 4 each time)
+li s6, 8 # loop count
+j first_hex_loop
+
+hex_loop: # ran every loop but first
+srli, t2, t2, 4
+first_hex_loop: # ran every loop
+addi s7, s7, -4 # decrement sift offset
+addi s6, s6, -1 # decrement loop count
+and t0, t2, s8 # n byte of s8
+srl t0, t0, s7 # move to start of register, gets value 0 - 15
+
+blt t0, t1, digit # skip lc offset if s8 < 10
+addi t0, t0, 39 # add 39 + 48 to get to lc letters (10 = 97)
+digit:
+addi t0, t0, 48 # add 48 to get to numbers (0 = 48)
+
+mv a0, t0
+li a7, 11
+ecall # print char
+
+bnez s6, hex_loop # loop if loop count does not equal 0
+ret
+
 exit_noerror: # code 0
+lw a0, 32(sp) # pull fd
+li a7, 57
+ecall # close file
+
+addi sp, sp, 52 # release stack
+
 li a0, 0
-li a7, 93
+li a7, 93 # exit program with code 0
 ecall
 
 exit_error1.1: # file failed to open (file desrciptor < 0)
@@ -178,6 +430,23 @@ la a0, file_error_text
 li a7, 4 # print string
 ecall
 
+addi sp, sp, 52 # release stack
+
 li a0, 1
-li a7, 93
+li a7, 93 # exit program with code 1
+ecall
+
+exit_error1.2: # file failed to read (bytes read < 0)
+la a0, read_error_text
+li a7, 4 # print string
+ecall
+
+lw a0, 32(sp) # pull fd
+li a7, 57
+ecall # close file
+
+addi sp, sp, 52 # release stack
+
+li a0, 1
+li a7, 93 # exit program with code 1
 ecall
