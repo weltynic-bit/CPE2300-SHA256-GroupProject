@@ -69,12 +69,45 @@ rnl_loop:
 lbu a1, 0(a0)
 beqz a1, rnl_end # exit if null reached
 li t1, 10 # ascii new line
-beq a1, t1, delete_newline # remove new line and exit
+beq a1, t1, delete_newline # remove new line
 addi a0, a0, 1
 j rnl_loop
 delete_newline:
 sb zero, 0(a0)
+j rnl_loop
 rnl_end:
+
+# replace all back slashes with forward slashes in file path
+back_to_forward_slash:
+la a0, file_path
+bfs_loop:
+lbu a1, 0(a0)
+beqz a1, bfs_end # exit if null reached
+li t1, 92 # ascii back slash
+beq a1, t1, delete_backslash # replace back slash with forward slash
+addi a0, a0, 1
+j bfs_loop
+delete_backslash:
+li a1, 47
+sb a1, 0(a0)
+j bfs_loop
+bfs_end:
+
+# removes the ending quote windows puts on their file paths
+remove_quotes:
+la a0, file_path
+addi a0, a0, 1
+quote_loop:
+lbu a1, 0(a0)
+beqz a1, quote_end # exit if null reached
+li t1, 34 # ascii quote
+beq a1, t1, delete_quotes # remove quote
+addi a0, a0, 1
+j quote_loop
+delete_quotes:
+sb zero, 0(a0)
+j quote_loop
+quote_end:
 
 #argc_test: # argv stored at top of stack when program run, 0(sp) = argc: arg count, 4(sp) = argv(0): program name, 8(sp) = argv(1): file path
 # a0 - a7 and s0 - s7 used for file read and message schedule
@@ -84,6 +117,19 @@ rnl_end:
 
 file_open:
 la a0, file_path
+lbu a1, 0(a0)
+li a2, 34
+beq a1, a2, quote_open
+
+li a1, 0 # set to read only
+li a7, 1024 # open file at pointer in a1
+ecall
+bltz a0, exit_error1.1 #a0 is possitive if successful and negative if failed
+j store_file_descriptor
+
+# skips first byte if the first byte is a quote
+quote_open:
+addi a0, a0, 1
 li a1, 0 # set to read only
 li a7, 1024 # open file at pointer in a1
 ecall
