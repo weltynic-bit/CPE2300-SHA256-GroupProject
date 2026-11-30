@@ -34,7 +34,7 @@ sha256_loop:
     srli t1, t3, 6
     slli t2, t3, 26
     or t1, t1, t2
-    xor t2, t2, t2
+  
 
     sw t1, 4(sp)
 
