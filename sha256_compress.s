@@ -21,7 +21,7 @@ sha256algorithm:
     sw zero, 0(sp)
 
 sha256_loop:
-    # temp1 = h + K[i] + W[i]
+    # temp1 = h + K[i] + W[i] + sigma1(e) 
 
     lw t1, 0(t0)
     add t6, t6, t1
